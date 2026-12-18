@@ -111,11 +111,41 @@ const FORM_CONFIG={formId:"1FAIpQLScW42keXthelT3_x1V-32hgCMF277tMuylpE6rI5s2JjIL
 const $=s=>document.querySelector(s);
 const ans={},sub={n:0,done:false},prac={};let who={name:'',cls:'',teacher:''},t0=Date.now(),lastRes=null;
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+/* ---------- Lưu nháp tự động: theo học viên (họ tên + lớp) và theo bài; lưu trên máy, vào lại làm tiếp ---------- */
+const DRK='hsk1-drafts',DKEEP=10368000000;let dT=null,dOK=true,dLoaded=false,curTab='';
+function dId(){const f=s=>(s||'').trim().replace(/\s+/g,' ').toLowerCase();return f(who.name)+'|'+f(who.cls)+'#'+D.code}
+function dAll(){try{const o=JSON.parse(localStorage.getItem(DRK)||'null');return o&&typeof o==='object'?o:{}}catch(e){return {}}}
+function dTot(){return allQ().length+[].concat(D.yuyin||[],D.tdl||[]).filter(x=>x.kind==='mc').reduce((n,x)=>n+x.items.length,0)}
+function dDone(){return Object.keys(ans).length+Object.keys(prac).filter(k=>k.indexOf('sc_')!==0).length}
+function saveDraft(){dT=null;if(!who.name||!dLoaded)return;const all=dAll(),id=dId(),now=Date.now();
+ Object.keys(all).forEach(k=>{if(!all[k]||now-(all[k].at||0)>DKEEP)delete all[k]});
+ const pr={};Object.keys(prac).forEach(k=>{if(k.indexOf('sc_')!==0)pr[k]=prac[k]});
+ if((Object.keys(ans).length||Object.keys(pr).length)&&!sub.done)all[id]={ans:Object.assign({},ans),prac:pr,spent:Math.max(0,now-t0),tab:curTab,at:now,done:dDone(),tot:dTot()};else delete all[id];
+ try{localStorage.setItem(DRK,JSON.stringify(all));dOK=true}catch(e){dOK=false}}
+function scheduleDraft(){if(dT)clearTimeout(dT);dT=setTimeout(saveDraft,300)}
+function flushDraft(){if(dT)clearTimeout(dT);saveDraft()}
+addEventListener('pagehide',flushDraft);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushDraft()});
+function toast(h,ms){let t=document.getElementById('xl-toast');if(!t){t=document.createElement('div');t.id='xl-toast';t.setAttribute('role','status');
+ t.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;max-width:min(92vw,560px);background:#fff8e1;border:1px solid #c9a24a;color:#3b2a00;border-radius:12px;padding:10px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px;line-height:1.45';document.body.appendChild(t)}
+ t.innerHTML=h;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>{t.hidden=true},ms||8000)}
+function loadDraft(){dLoaded=true;
+ Object.keys(ans).forEach(k=>delete ans[k]);Object.keys(prac).forEach(k=>delete prac[k]);
+ document.querySelectorAll('button.o.sel').forEach(b=>b.classList.remove('sel'));
+ const rec=dAll()[dId()];
+ if(!rec||sub.done){toast('💾 Bài làm được <b>tự động lưu</b> trên máy này. Có thể thoát ra, hôm sau vào lại, nhập đúng họ tên và lớp để làm tiếp.',5000);return}
+ const qn=new Set(allQ().map(q=>String(q.no)));
+ Object.keys(rec.ans||{}).forEach(n=>{if(qn.has(n)){ans[n]=rec.ans[n];document.querySelectorAll(`button[data-q="${n}"]`).forEach(b=>b.classList.toggle('sel',b.dataset.v===ans[n]))}});
+ Object.keys(rec.prac||{}).forEach(k=>{const b=[...document.querySelectorAll(`button[data-k="${k}"]`)].find(x=>x.dataset.v===rec.prac[k]);if(b){prac[k]=rec.prac[k];b.classList.add('sel')}});
+ t0=Date.now()-Math.max(0,rec.spent||0);
+ const fq=allQ().find(q=>!ans[q.no]);
+ if(fq){show(fq.skill);setTimeout(()=>{const el=document.getElementById('q'+fq.no);el&&el.scrollIntoView({behavior:'smooth',block:'center'})},200)}
+ else if(rec.tab&&tabs.some(t=>t[0]===rec.tab))show(rec.tab);
+ toast('✅ <b>Đã khôi phục bài làm dở:</b> '+dDone()+'/'+dTot()+' câu đã lưu'+(fq?' — đã chuyển tới câu chưa làm đầu tiên.':'.')+(dOK?'':'<br><b>⚠ Trình duyệt đang chặn lưu bài.</b>'))}
 /* ---------- gate ---------- */
 (function(){try{const w=JSON.parse(store('hsk1who')||'null');if(w){$('#gName').value=w.name||'';$('#gClass').value=w.cls||'';$('#gTeacher').value=w.teacher||''}}catch(e){}})();
 function gateGo(){const n=$('#gName').value.trim(),c=$('#gClass').value.trim(),t=$('#gTeacher').value;
  if(!n||!c||!t){$('#gErr').textContent='Vui lòng nhập Họ tên, Lớp và chọn Giáo viên dạy.';return}
- who={name:n,cls:c,teacher:t};store('hsk1who',JSON.stringify(who));$('#gate').style.display='none';t0=Date.now()}
+ who={name:n,cls:c,teacher:t};store('hsk1who',JSON.stringify(who));$('#gate').style.display='none';t0=Date.now();loadDraft()}
 $('#gGo').onclick=gateGo;
 ['gName','gClass'].forEach(i=>$('#'+i).addEventListener('keydown',e=>{if(e.key==='Enter')gateGo()}));
 /* ---------- tabs ---------- */
@@ -126,7 +156,7 @@ tabs.push(['L','听力 Nghe'],['R','阅读 Đọc'],['res','Kết quả']);
 const nav=$('#tabs'),main=$('#main');
 tabs.forEach(([id,lb])=>{const b=document.createElement('button');b.textContent=lb;b.dataset.t=id;b.onclick=()=>show(id);nav.appendChild(b);
  const p=document.createElement('section');p.className='pane';p.id='p_'+id;main.appendChild(p)});
-function show(id){document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p_'+id));nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===id));window.scrollTo({top:0});if(id==='res')renderRes()}
+function show(id){curTab=id;scheduleDraft();document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p_'+id));nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===id));window.scrollTo({top:0});if(id==='res')renderRes()}
 /* ---------- audio ---------- */
 let stopAt=null,curAud=null;
 function playSeg(aid,s,e,btn){const a=document.getElementById(aid);if(curAud&&curAud!==a)curAud.pause();curAud=a;stopAt=e;a.currentTime=s;a.play().catch(()=>{});
@@ -147,7 +177,7 @@ function renderEx(x,pane){
   `<div class="ab"><button type="button" class="btn alt" onclick="pracCheck('${x.id}')">Kiểm tra</button><span id="sc_${x.id}" class="small"></span></div><div class="small">Bài luyện tập: không tính vào 20 điểm.</div>`;
  }else if(x.kind==='html'){h+=x.html}
  h+='</div>';pane.insertAdjacentHTML('beforeend',h)}
-function pracPick(b){const k=b.dataset.k;document.querySelectorAll(`button[data-k="${k}"]`).forEach(x=>x.classList.remove('sel'));b.classList.add('sel');prac[k]=b.dataset.v}
+function pracPick(b){const k=b.dataset.k;document.querySelectorAll(`button[data-k="${k}"]`).forEach(x=>x.classList.remove('sel'));b.classList.add('sel');prac[k]=b.dataset.v;scheduleDraft()}
 function findEx(id){return [].concat(D.yuyin||[],D.tdl||[]).find(x=>x.id===id)}
 function pracCheck(id){const x=findEx(id);let ok=0;x.items.forEach((it,i)=>{const k=id+'_'+i;const fb=$('#fb_'+k);const v=prac[k];
  document.querySelectorAll(`button[data-k="${k}"]`).forEach(b=>{b.classList.remove('right','wrong');if(b.dataset.v===it.a)b.classList.add('right');else if(b.dataset.v===v)b.classList.add('wrong')});
@@ -175,7 +205,7 @@ function renderParts(skill,pane){
  else pane.insertAdjacentHTML('beforeend',`<div class="card"><button type="button" class="btn alt" onclick="show('R')">Sang phần Đọc →</button></div>`)}
 renderParts('L',$('#p_L'));renderParts('R',$('#p_R'));
 function allQ(){return D.parts.flatMap(P=>P.qs.map(q=>({...q,skill:P.skill})))}
-function pick(n,L){if(sub.done)return;ans[n]=L;document.querySelectorAll(`button[data-q="${n}"]`).forEach(b=>b.classList.toggle('sel',b.dataset.v===L))}
+function pick(n,L){if(sub.done)return;ans[n]=L;scheduleDraft();document.querySelectorAll(`button[data-q="${n}"]`).forEach(b=>b.classList.toggle('sel',b.dataset.v===L))}
 /* ---------- chấm điểm ---------- */
 function submitAll(){
  if(sub.done&&!confirm('Bạn đã nộp bài. Làm lại?'))return;
@@ -187,7 +217,7 @@ function submitAll(){
   document.querySelectorAll(`button[data-q="${q.no}"]`).forEach(b=>{b.classList.remove('sel','right','wrong');if(b.dataset.v===q.ans)b.classList.add('right');else if(b.dataset.v===ans[q.no])b.classList.add('wrong')});
   const fb=$('#fbq'+q.no);fb.textContent=ok?'Đúng':(ans[q.no]?'Sai. Đáp án đúng: '+q.ans:'Chưa làm. Đáp án đúng: '+q.ans);fb.className='fb '+(ok?'ok':'bad')});
  const tot=L+R;lastRes={L,R,tot,pct:Math.round(tot*100/qs.length),wrong,unans,min:Math.max(1,Math.round((Date.now()-t0)/60000)),n:sub.n};
- show('res');sendForm()}
+ show('res');flushDraft();sendForm()}
 function noteStr(){const r=lastRes;const ex=Object.keys(prac).filter(k=>k.startsWith('sc_')).map(k=>k.slice(3)+' '+prac[k]).join(', ');
  return `GV: ${who.teacher} | [SBT tự động] Lần ${r.n} | Nghe ${r.L}/10 | Đọc ${r.R}/10 | Luyện: ${ex||'chưa làm'} | Sai: ${r.wrong.join(',')||'không'} | Chưa làm: ${r.unans.join(',')||'không'}`}
 let sendState='';
